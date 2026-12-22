@@ -62,15 +62,19 @@ const screenData = () => saved.screens[saved.active];
 const sources = new Map();
 let device = 2, dots = true, mode = 'grid', selected = null, pinned = null;
 let editing = false, draft, undo, redo, zoom, placing = false;
-let mapZoom = 1, offline = false, noticeTimer;
-let live = true, playing = true, speed = 1, span = 86400000;
+let mapZoom = 1, offline = false, muted = false;
+let live = true, playing = true, speed = 1, unit = 3600000; // unit: цена деления шкалы
 let moment = Date.now(), last = performance.now(), archiveEnd = moment;
 
+function message(text, buttons) {
+  popup.hidePopover();
+  dialog.innerHTML = `<div class="confirm"><p id="title">${text}</p>${buttons}</div>`;
+  dialog.showModal();
+  dialog.querySelector('[data-action=dismiss]').focus();
+}
 function notify(text) {
-  clearTimeout(noticeTimer);
-  $('output').textContent = text;
-  $('output').hidden = false;
-  noticeTimer = setTimeout(() => $('output').hidden = true, 3200);
+  // После текущего обработчика: render() закрывает открытые окна.
+  queueMicrotask(() => message(text, item('dismiss','Ок')));
 }
 
 function save() {
@@ -105,8 +109,11 @@ const glyphs = {
   zoomOut:'M21 9a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM9 14l-7 7M11 9h6',
   screens:'M2 8l10-5 10 5-10 5ZM2 12l10 5 10-5M2 16l10 5 10-5',
   apply:'M4 12l5 5L20 6',
-  download:'M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5',
-  prev:'M15 5l-7 7 7 7', next:'M9 5l7 7-7 7',
+  download:'M2 6h5l2-3h6l2 3h5v14H2ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+  export:'M12 16V3M7 8l5-5 5 5M3 14v7h18v-7',
+  sound:'M3 9v6h4l6 5V4L7 9ZM16 8q3 4 0 8q3-4 0-8M19 5q6 7 0 14q6-7 0-14',
+  mute:'M3 9v6h4l6 5V4L7 9ZM16 9l6 6M22 9l-6 6',
+  prev:'M15 5l-7 7 7 7', next:'M9 5l7 7-7 7', fold:'M4 9l8 6 8-6',
   maximize:'M5 5h14v14H5Z', minimize:'M5 12h14'
 };
 function icon(name) {
@@ -243,17 +250,17 @@ function controls(id, full = false) {
   const marks = events.filter(e => e.id === id).map(e =>
     `<i data-time="${e.time}" class="mark"></i>`).join('');
   return `<div class="controls ${full ? 'full' : ''}">
-    ${full ? button('fold','Свернуть или развернуть шкалу','⌄') : ''}
+    ${full ? button('fold','Свернуть или развернуть шкалу') : ''}
     <div class="track">${marks}<input type="range" min="0" max="10000" aria-label="Общий архив"><div class="scale"></div></div>
     <div class="transport">
       <div>${button('seek','Назад на 10 секунд',svg('a8ea0b4f39e94bc0'),-10)}
         ${button('play', playing ? 'Пауза' : 'Воспроизвести', svg(playing ? 'de306138ff81cfcd' : 'cfdbc0ed4995b3d3'))}
         ${button('seek','Вперёд на 10 секунд',svg('73cff5378337571f'),10)}
-        ${full ? item('speed', `${speed}×`) : ''}</div>
+        ${full ? button('sound','Звук',icon(muted ? 'mute' : 'sound')) + button('speed','Скорость архива',`${speed}×`) : ''}</div>
       ${button('clock','Дата и время архива','')}
       <div>${button('live','К прямому эфиру','LIVE')}
-        ${full ? button('eye','Связи камер') + button('journal','Журнал событий') +
-          button('download','Сохранить кадр') + button('span','Масштаб времени',span === 86400000 ? '24 ч' : span === 3600000 ? '1 ч' : '1 мин')
+        ${full ? button('eye','Связи камер') + button('journal','Журнал событий') + button('export','Выгрузить запись') +
+          button('span','Масштаб шкалы',icon('zoomIn')) + button('download','Сохранить кадр')
           : button('pin','Закрепить управление',icon('pin'),id)}</div>
     </div></div>`;
 }
@@ -303,8 +310,8 @@ function renderPlayer() {
   const links = saved.links[selected] || [];
   workspace.innerHTML = `<div class="player">
     <div class="crumb">${button('home','Вернуться к камерам',icon('prev'))}
-      <b>${cameras[selected][0]}</b> г. Элиста, ул. В.И.Ленина, д. 255А
-      ${placing ? item('cancelLink','Отменить установку точки') : ''}</div>
+      <b>${cameras[selected][0]}</b> ${placing ? 'Укажите точку перехода на кадре' + item('cancelLink','Отменить')
+        : 'г. Элиста, ул. В.И.Ленина, д. 255А'}</div>
     <div class="stage ${placing ? 'placing' : ''}">
       <div class="media">${frame(selected)}
         ${links.map(({target,x,y}) => `<div class="spot" style="left:${x}%;top:${y}%">${button('camera',cameras[target][0],icon('eye'),target)}</div>`).join('')}
@@ -346,32 +353,40 @@ function renderMap() {
 }
 
 const dateTime = new Intl.DateTimeFormat('ru-RU',{timeStyle:'medium'}).format;
-const dateLabel = time => new Date(time).toDateString() === new Date().toDateString() ? 'Сегодня' :
-  new Date(time).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
+const shortDate = time => new Date(time).toLocaleDateString('ru-RU',{day:'numeric',month:'short'})
+  .replace(/(\p{L}{3}).*/u,'$1');
+const dateLabel = time => new Date(time).toDateString() === new Date().toDateString() ? 'Сегодня' : shortDate(time);
+// Деление шкалы занимает 56 px, как в макете. Справа от текущего времени остаётся запас.
+const trackSpan = () => (workspace.querySelector('.controls')?.clientWidth || 1280) / 56 * unit;
+const liveEnd = () => Date.now() + unit * 1.25;
 function trackEnd() {
-  if (live) return Date.now();
-  if (moment > archiveEnd || moment < archiveEnd - span) archiveEnd = Math.min(Date.now(), moment + span / 2);
+  if (live) return liveEnd();
+  const span = trackSpan();
+  if (moment > archiveEnd || moment < archiveEnd - span) archiveEnd = Math.min(liveEnd(), moment + span / 2);
   return archiveEnd;
+}
+function ticks(end, span) {
+  const offset = new Date(end).getTimezoneOffset() * 60000;
+  const first = Math.floor((end - span - offset) / unit) * unit + offset;
+  return range(Math.ceil(span / unit) + 2).map(i => {
+    const time = first + i * unit;
+    const label = dateTime(time);
+    return `<span style="left:${(1 - (end - time) / span) * 100}%">${label === '00:00:00' ? shortDate(time) :
+      unit < 60000 ? label : label.slice(0,5)}</span>`;
+  }).join('');
 }
 function sync() {
   const end = trackEnd();
-  const progress = (1 - (end - moment) / span) * 100;
+  const span = trackSpan();
+  const progress = 1 - (end - moment) / span;
+  const labels = ticks(end, span);
   workspace.querySelectorAll('.controls').forEach(bar => {
     const input = bar.querySelector('input');
-    input.value = progress * 100;
-    input.style.setProperty('--pos',`${progress}%`);
+    input.value = progress * 10000;
+    input.style.setProperty('--pos',progress);
     bar.querySelector('[data-action=clock]').textContent = `${dateLabel(moment)}  ${dateTime(moment)}`;
-    bar.querySelector('[data-action=live]').hidden = live;
-    const steps = Math.max(2, Math.floor(bar.clientWidth / 64));
-    const scale = bar.querySelector('.scale');
-    const tick = `${steps}:${span}:${Math.floor(end / (span < 3600000 ? 1000 : 60000))}`;
-    if (scale.dataset.tick !== tick) {
-      scale.dataset.tick = tick;
-      scale.innerHTML = range(steps + 1).map(i => {
-        const time = dateTime(end - span * (1 - i / steps));
-        return `<span>${span < 3600000 ? time : time.slice(0,5)}</span>`;
-      }).join('');
-    }
+    bar.querySelectorAll('[data-action=live],[data-action=speed]').forEach(btn => btn.hidden = live);
+    bar.querySelector('.scale').innerHTML = labels;
     bar.querySelectorAll('.mark').forEach(mark => {
       const x = (1 - (end - Number(mark.dataset.time)) / span) * 100;
       mark.hidden = x < 0 || x > 100;
@@ -386,12 +401,13 @@ function sync() {
     const offset = (moment / 1000) % video.duration;
     if (Math.abs(video.currentTime - offset) > (playing ? 0.5 : 0.04)) video.currentTime = offset;
     video.playbackRate = speed;
+    video.muted = muted || mode !== 'player';
     if (!playing) video.pause();
     else if (video.paused) video.play().catch(() => {});
   });
 }
 function seek(time, play = playing) {
-  if (live) archiveEnd = Date.now();
+  if (live) archiveEnd = liveEnd();
   live = time >= Date.now() - 250 && play;
   playing = play;
   moment = Math.min(time,Date.now());
@@ -448,8 +464,11 @@ function mainMenu(anchor) {
       ${row('delete','Удалить экран','Удаление активного экрана')}
     </div>
     ${button('settings','Настройки',`${icon('editor')}Настройки${icon('next')}`)}
+    <div class="settings-menu" hidden>${settings()}</div>
     ${button('logout','Выйти из профиля','<img src="assets/profile.png" alt="">Гаврилова Полина'+icon('logout'))}`, 'main-menu');
 }
+const settings = () => toggle('auto','Автозапуск SabyGuard',saved.auto) +
+  toggle('top','Открывать поверх всех окон',saved.top) + toggle('dark','Темная тема оформления',saved.dark);
 function modal(title, content) {
   popup.hidePopover();
   dialog.innerHTML = `<div class="heading"><h2 id="title">${title}</h2>${button('dismiss','Закрыть',icon('close'))}</div>${content}`;
@@ -642,8 +661,8 @@ function startEditing() {
   zoom = 100;
   render();
 }
-function confirmAction(title, label, fn) {
-  modal(title, item('dismiss','Отмена') + item('confirm',label,'','primary'));
+function confirmAction(text, fn) {
+  message(text, item('confirm','Да') + item('dismiss','Нет'));
   $('[data-action=confirm]').onclick = () => { dialog.close(); fn(); };
 }
 function screens() {
@@ -704,18 +723,18 @@ document.addEventListener('click', e => {
   const action = btn.dataset.action;
   const id = Number(btn.dataset.value);
   const ids = mode === 'empty' ? [] : editing ? draft : screenData().ids;
-  if (popup.contains(btn) && !['clearSearch','search','morePeople'].includes(action)) popup.hidePopover();
+  if (popup.contains(btn) && !['clearSearch','search','morePeople','settings'].includes(action)) popup.hidePopover();
   switch (action) {
     case 'dismiss': if (dialog.open) dialog.close(); break;
     case 'device': device = id; renderPanel(); break;
     case 'panel':
     case 'maximize': dialog.close(); document.body.classList.toggle('expanded'); break;
     case 'minimize': home('minimized'); break;
-    case 'close': confirmAction('Закрыть рабочее место?', 'Закрыть', () => home('login')); break;
+    case 'close': confirmAction('Закрыть рабочее место?', () => home('login')); break;
     case 'start': home('empty'); break;
     case 'home': home(); break;
     case 'menu': mainMenu(btn); break;
-    case 'logout': confirmAction('Выйти из профиля?', 'Выйти', () => home('login')); break;
+    case 'logout': confirmAction('Выйти из профиля?', () => home('login')); break;
     case 'options':
       menu(btn,(ids.includes(id) ? item('swap','Сменить камеру',id) + item('remove','Удалить камеру',id,'danger') + '<hr>' : '') +
         item('floor','В помещении',id) + item('map','На карте',id) +
@@ -732,7 +751,7 @@ document.addEventListener('click', e => {
       break;
     case 'add': picker(); break;
     case 'swap': picker(id); break;
-    case 'remove': confirmAction('Убрать камеру с экрана?', 'Убрать', () => setCameras(ids.filter(n => n !== id))); break;
+    case 'remove': confirmAction(`Удалить Камеру ${id+1} с экрана?`, () => setCameras(ids.filter(n => n !== id))); break;
     case 'camera': openPlayer(id); break;
     case 'prev':
     case 'next': {
@@ -762,14 +781,14 @@ document.addEventListener('click', e => {
       if (!editing) changeScreen(id);
       else if (id !== saved.active) {
         const switchTo = () => { saved.active = id; save(); startEditing(); };
-        if (draft !== screenData().ids) confirmAction('Отменить изменения и сменить экран?', 'Перейти', switchTo);
+        if (draft !== screenData().ids) confirmAction('Отменить изменения и сменить экран?', switchTo);
         else switchTo();
       } else dialog.close();
       break;
     case 'new': screenForm(true); break;
     case 'rename': screenForm(false); break;
     case 'delete':
-      confirmAction('Удалить текущий экран?', 'Удалить', () => {
+      confirmAction(`Удалить ${escapeText(screenData().name)}?`, () => {
         saved.screens.splice(saved.active,1);
         if (!saved.screens.length) saved.screens.push({name:'Экран 1',ids:[]});
         changeScreen(0);
@@ -780,9 +799,17 @@ document.addEventListener('click', e => {
     case 'live': seek(Date.now(),true); break;
     case 'speed': speed = speed === 4 ? .5 : speed * 2; seek(moment - (live ? 30000 : 0)); break;
     case 'span':
-      span = span === 86400000 ? 3600000 : span === 3600000 ? 60000 : 86400000;
-      archiveEnd = Math.min(Date.now(),moment + span/2);
-      render(); break;
+      unit = unit === 3600000 ? 300000 : unit === 300000 ? 2000 : 3600000;
+      archiveEnd = Math.min(liveEnd(),moment + trackSpan()/2);
+      sync(); break;
+    case 'sound': muted = !muted; btn.innerHTML = icon(muted ? 'mute' : 'sound'); sync(); break;
+    case 'export': {
+      if (!sources.has(selected)) return notify('Нет видеозаписи для выгрузки. Откройте видеофайл в меню камеры.');
+      const a = document.createElement('a');
+      a.href = sources.get(selected);
+      a.download = `camera-${selected+1}`;
+      a.click(); break;
+    }
     case 'fold': btn.closest('.controls').classList.toggle('folded'); break;
     case 'pin': pinned = pinned === id ? null : id; render(); break;
     case 'clock': {
@@ -824,15 +851,13 @@ document.addEventListener('click', e => {
         links.map(({target},i) => item('unlink',`Удалить: ${cameras[target][0]}`,i,'danger')).join(''));
       break;
     }
-    case 'place': placing = true; render(); notify('Укажите точку перехода на кадре'); break;
+    case 'place': placing = true; render(); break;
     case 'cancelLink': placing = false; render(); break;
     case 'unlink': saved.links[selected].splice(id,1); save(); render(); break;
     case 'settings':
-      modal('Настройки', toggle('top','Поверх всех окон',saved.top) + toggle('auto','Автозапуск SabyGuard',saved.auto) +
-        toggle('dark','Тёмная тема',saved.dark) +
-        '<p>Автозапуск и положение окна сохраняются для демонстрации. Системные настройки не меняются.</p>' +
-        '<hr><div class="list">' + item('screens','Экраны') + item('map','Камеры на карте') + item('journal','Журнал событий') +
-        item('channels','Каналы') + item('panel','Панель прототипа') + '</div>'); break;
+      if (popup.contains(btn)) btn.ariaExpanded = !(btn.nextElementSibling.hidden = !btn.nextElementSibling.hidden);
+      else menu(btn,settings(),'settings-menu');
+      break;
     case 'staff': staffSearch(); break;
     case 'employee': employeeCard(btn.dataset.value); break;
     case 'pass': {
@@ -884,7 +909,7 @@ workspace.addEventListener('pointerup', e => {
   if (e.target.type === 'range') delete e.target.dataset.end;
 });
 workspace.addEventListener('input', e => {
-  if (e.target.type === 'range') seek((+e.target.dataset.end || trackEnd()) - (1 - e.target.value/10000) * span);
+  if (e.target.type === 'range') seek((+e.target.dataset.end || trackEnd()) - (1 - e.target.value/10000) * trackSpan());
 });
 workspace.addEventListener('dragstart', e => {
   if (editing) e.dataTransfer.setData('text/plain',e.target.closest('.tile').dataset.id);
