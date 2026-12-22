@@ -595,30 +595,26 @@ setInterval(() => {
 
 function menu(anchor, content, kind = 'simple-menu') {
   popup.className = kind;
+  popup.classList.toggle('centered',!anchor);
+  popup.style.left = popup.style.top = '';
   popup.innerHTML = content;
   popup.showPopover();
+  if (!anchor) return;
   const rect = anchor.getBoundingClientRect();
   let x = rect.left, y = rect.bottom;
   if (kind === 'main-menu') {
     x = rect.right - popup.offsetWidth;
     y = rect.top - 5;
-  } else if (kind === 'camera-menu' || kind === 'motion-settings') {
+  } else if (kind === 'camera-menu') {
     x = rect.right - popup.offsetWidth - 16;
     y = rect.top - 6;
-  } else if (kind === 'staff-search') {
-    x = rect.left - 13;
-    y = rect.top;
-  } else if (kind === 'employee-card') {
-    x += (rect.width - popup.offsetWidth) / 2;
-    y = rect.top + (rect.height - popup.offsetHeight) / 2;
   }
   popup.style.left = `${Math.max(4,Math.min(x,innerWidth - popup.offsetWidth - 16))}px`;
   popup.style.top = `${Math.max(2,Math.min(y,innerHeight - popup.offsetHeight - 4))}px`;
 }
 function motionSettings(id) {
   const rule = saved.motion[id] || {};
-  const anchor = workspace.querySelector(`[data-action=options][data-value="${id}"]`);
-  menu(anchor,`<form aria-label="Индикация движения">
+  menu(null,`<form aria-label="Индикация движения">
     <div class="motion-head">
       <h2>Индикация движения</h2>
       <button class="motion-save" type="submit" title="Сохранить" aria-label="Сохранить" hidden>${icon('apply')}</button>
@@ -802,7 +798,7 @@ function picker(replace = null, ids = editing ? draft : screenData().ids) {
   search.focus();
 }
 function staffSearch() {
-  menu($('#actions'), `<div class="search-bar"><div class="search-field">
+  menu(null, `<div class="search-bar"><div class="search-field">
     <input type="search" placeholder="Найти" aria-label="Найти сотрудника">
     ${button('clearSearch','Очистить',icon('close'))}${button('search','Найти')}</div>
     ${button('dismiss','Закрыть',icon('close'))}</div>
@@ -835,7 +831,7 @@ function employeeCard(photo) {
   const {name,patronymic,role,card} = people.find(p => p.photo === photo);
   const issued = saved.passes[photo] === new Date().toDateString();
   const action = issued ? 'Отозвать временный пропуск' : 'Выдать временный пропуск';
-  menu(guard, `${button('dismiss','Закрыть',icon('close'),'','floating-close')}
+  menu(null, `${button('dismiss','Закрыть',icon('close'),'','floating-close')}
     <div class="employee-info">
       <h2>${name}${patronymic ? `<br>${patronymic}` : ''}</h2>
       <div class="position">${role}</div>

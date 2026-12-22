@@ -32,6 +32,8 @@ button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke
 img { display: block; }
 .more { font: bold 24px/1 Arial; color: var(--muted); }
 main {
+  anchor-name: --guard;
+  container: guard / inline-size;
   width: min(var(--width), calc(100% - var(--panel) - 10px), calc(100dvh * var(--ratio)));
   aspect-ratio: var(--ratio); min-height: min(480px, 100dvh); display: flex; flex-direction: column;
   background: var(--paper); overflow: hidden; position: relative;
@@ -45,12 +47,12 @@ main {
 header, nav, .transport, .transport > div, .crumb, .editbar, .editbody, .heading, .filters, form, .devices {
   display: flex; align-items: center;
 }
-header { height: 46px; padding-left: 8px; flex-shrink: 0; color: var(--muted); }
+header { position: relative; height: 46px; padding-left: 8px; flex-shrink: 0; color: var(--muted); }
 .brand { padding: 0; gap: 3px; font: 20px Maison, sans-serif; color: #0085f2; margin-right: clamp(14px, 2.3vw, 44px); }
 .brand:hover { background: none; }
 .brand b { color: #080808; }
 .dark .brand b { color: white; }
-#actions { gap: 12px; color: #333; }
+#actions { anchor-name: --tools; gap: 12px; color: #333; }
 #actions button, .editbar button, .editbody > div:not(.canvas) > button, .crumb button, .stage button, .map button { width: 32px; padding: 0; }
 #actions button:not(:last-child) { background: var(--soft); }
 #actions button:hover, #views button:hover { background: var(--hover); }
@@ -65,7 +67,17 @@ header { height: 46px; padding-left: 8px; flex-shrink: 0; color: var(--muted); }
 #window { margin-left: clamp(12px, 3vw, 44px); }
 #window button { width: 52px; height: 44px; }
 #window button:last-child:hover { background: #ffd9d6; }
-#tabs { flex: 1; min-width: 0; margin: 0 15px; }
+#tabs {
+  position: absolute; justify-content: center; min-width: 0; inset-inline: 350px;
+  left: calc(anchor(--tools right) + 16px);
+  right: calc(100% - anchor(--tools right) + 16px);
+}
+.discovery #tabs { inset-inline: 170px; }
+.discovery header:has(#tabs:not(:empty)) { min-height: 40px; }
+@container guard (width < 840px) {
+  header:has(#tabs:not(:empty)) { height: auto; flex-wrap: wrap; padding-inline: 5px; }
+  #tabs { position: static; order: 5; flex-basis: 100%; }
+}
 #tabs > button { padding: 0 2px; }
 #tabs div { display: flex; overflow: auto; scrollbar-width: none; padding: 4px; gap: 4px; }
 #tabs div button { max-width: 180px; overflow: hidden; display: block; text-overflow: ellipsis; color: #293d88; padding: 0 10px; }
@@ -239,7 +251,6 @@ button[data-action=options]:hover { background: var(--hover); }
 .center { display: flex; width: 100%; align-items: center; justify-content: center; background: var(--soft); }
 .welcome { text-align: center; padding: 42px; border-radius: 18px; background: var(--paper); box-shadow: 0 8px 28px #0001; }
 .welcome .primary { display: flex; margin: 24px auto 12px; }
-.discovery { container-type: inline-size; }
 .discovery #window { margin-left: auto; }
 .discovery header { height: clamp(30px,2.875cqw,46px); }
 .discovery .brand { font-size: clamp(14px,1.25cqw,20px); }
@@ -312,6 +323,10 @@ footer a, .link { color: #236bb0; }
   box-shadow: 0 4px 26px #121b3933,0 1px 4px #121b3914;
 }
 #popup { position: fixed; inset: auto; margin: 0; min-width: 230px; max-height: calc(100dvh - 8px); }
+#popup.centered, dialog:not(:has(.camera-picker)) {
+  position: fixed; margin: auto; inset: 0;
+  inset: anchor(--guard top) anchor(--guard right) anchor(--guard bottom) anchor(--guard left);
+}
 #popup.simple-menu button, .list button { width: 100%; justify-content: flex-start; min-height: 36px; border-radius: 7px; }
 #popup:is(.main-menu,.employee-card,.staff-search,.camera-menu) {
   padding: 0; border-radius: 8px; max-width: calc(100vw - 20px); font-size: 16px;
@@ -606,7 +621,6 @@ dialog:has(.confirm) { width: min(350px,94vw); min-height: 140px; border-radius:
   #actions { gap: 5px; }
   #window button { width: 34px; padding: 0; }
   #views button { width: 36px; }
-  #tabs { margin: 0 6px; }
   .grid { gap: 5px; padding: 4px 6px 8px; }
   .switches { padding-top: 8px; }
   footer.group { font-size: 12px; }
@@ -627,7 +641,6 @@ dialog:has(.confirm) { width: min(350px,94vw); min-height: 140px; border-radius:
   .brand { margin-right: 6px; }
   .brand span { display: none; }
   #actions { gap: 1px; }
-  #tabs { order: 5; flex-basis: 100%; }
   #window { margin-left: 4px; }
   .grid { grid-template-columns: repeat(min(2,var(--columns)),minmax(0,1fr)); grid-template-rows: none; grid-auto-rows: minmax(145px,1fr); overflow: auto; }
   .grid:has(> :nth-child(7)) { grid-auto-rows: 145px; }
