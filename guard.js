@@ -54,6 +54,13 @@ const saved = {
   screens:[{name:'Экран 1', ids:range(4)}], active:0, links:{}, passes:{},
   dark:false, auto:true, top:false, motion:[], messages:[]
 };
+// Места и количества из макета; демонстрационные камеры распределены по ним по кругу.
+const clusters = [[54.7,36,10],[41.5,49,8],[43.4,41.1,2],[34,48.6,5],[36.8,52.4,2],[45.9,54.6,4],[48.2,70.4,9],[39.1,88.1,7]]
+  .map(([x,y,count],i,all) => {
+    const start = all.slice(0,i).reduce((sum,cluster) => sum + cluster[2],0);
+    return [x,y,range(count).map(n => (start + n) % cameras.length)];
+  });
+const clusterOf = id => clusters.findIndex(cluster => cluster[2].includes(id));
 const key = 'sabyguard.prototype.v1';
 try {
   Object.assign(saved, JSON.parse(localStorage.getItem(key)));
@@ -113,6 +120,10 @@ const glyphs = {
   export:'M12 16V3M7 8l5-5 5 5M3 14v7h18v-7',
   sound:'M3 9v6h4l6 5V4L7 9ZM16 8q3 4 0 8q3-4 0-8M19 5q6 7 0 14q6-7 0-14',
   mute:'M3 9v6h4l6 5V4L7 9ZM16 9l6 6M22 9l-6 6',
+  swap:'M9 8H22M2 8l7-4v8ZM15 17H2M22 17l-7-4v8Z',
+  floor:'M2 21V7l12-4v18ZM14 9h7v12h-7M5 10h2m3 0h1M5 14h2m3 0h1M6 21v-3h4v3',
+  motion:'M18 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0M7 10l4-3 4 1 2 4 4 1M13 8l-3 6 4 3v5M10 14l-2 5-5 1M3 13l4-3',
+  locate:'M21 3 3 11l8 2 2 8Z',
   prev:'M15 5l-7 7 7 7', next:'M9 5l7 7-7 7', fold:'M4 9l8 6 8-6',
   maximize:'M5 5h14v14H5Z', minimize:'M5 12h14'
 };
@@ -157,6 +168,7 @@ function renderPanel() {
     <div class="switches">
       ${toggle('many','Много экранов',saved.screens.some(s => s.demo))}
       ${toggle('motion','Индикация',saved.motion.length > 0)}
+      ${mode === 'player' ? item('video',sources.has(selected) ? 'Вернуть кадр' : 'Открыть видеофайл…',selected,'link') : ''}
     </div>
     <div class="offline">${toggle('offline','Оффлайн-режим',offline)}</div>
     <footer class="group">
@@ -185,7 +197,7 @@ function render() {
     button('home','Камеры',icon('home'),'',onMap ? '' : 'active') +
     button('map','Камеры на карте',icon('map'),'',onMap ? 'active' : '');
   const tabs = $('#tabs');
-  tabs.innerHTML = simple || mode === 'empty' || saved.screens.length === 1 ? '' :
+  tabs.innerHTML = simple || onMap || mode === 'empty' || saved.screens.length === 1 ? '' :
     button('scroll','Прокрутить влево',icon('prev'),-1) + `<div>${saved.screens.map((s,i) =>
       item('screen',s.name,i,i === saved.active ? 'active' : '')).join('')}</div>` +
     button('scroll','Прокрутить вправо',icon('next'),1);
@@ -337,18 +349,19 @@ function openPlayer(id) {
 
 function renderMap() {
   const floor = mode === 'floor';
-  const focus = cameras[selected];
+  const spots = floor ? cameras.map(([name,,x,y],i) => [x,y,button('camera',name,icon('home'),i),i === selected]) :
+    clusters.map(([x,y,ids],i) => [x,y,button('cluster',`Камеры на карте: ${ids.length}`,ids.length,i),i === clusterOf(selected)]);
+  const focus = spots.find(spot => spot[3]);
   workspace.innerHTML = `<div class="map">
-    <div class="plan ${floor ? 'floor' : ''}" style="--scale:${mapZoom};transform-origin:${focus ? `${focus[2]}% ${focus[3]}%` : 'center'}">
-      <div class="blocks">${['Приёмная','Офис','Двор','Детская','Холл','Кафе'].map(name =>
-        `<div>${floor ? name : ''}</div>`).join('')}</div>
-      ${floor ? '' : '<span class="road">улица В. И. Ленина</span><span class="road vertical">ул. Пушкина</span>'}
-      ${cameras.map(([name,,x,y],i) => `<div class="spot ${i === selected ? 'highlight' : ''}" style="left:${x}%;top:${y}%">
-        ${button('camera',name,icon('home'),i)}${i === selected ? `<strong>${name}</strong>` : ''}</div>`).join('')}
+    <div class="plan ${floor ? 'floor' : 'city'}" style="--scale:${mapZoom};transform-origin:${focus ? `${focus[0]}% ${focus[1]}%` : 'center'}">
+      ${floor ? `<div class="blocks">${['Приёмная','Офис','Двор','Детская','Холл','Кафе'].map(name =>
+        `<div>${name}</div>`).join('')}</div>` : ''}
+      ${spots.map(([x,y,content,active]) => `<div class="spot ${active ? 'highlight' : ''}" style="left:${x}%;top:${y}%">
+        ${content}${active ? `<strong>${cameras[selected][0]}</strong>` : ''}</div>`).join('')}
     </div>
-    <div class="mapbar">${item('map','На карте','',floor ? '' : 'primary')}${item('floor','В помещении','',floor ? 'primary' : '')}</div>
-    <div class="mapzoom">${button('zoom','Приблизить','+',1)}${button('zoom','Отдалить','−',-1)}</div>
-    <small>Демонстрационная схема · Элиста, ул. В.И.Ленина, 255А</small>
+    <div class="mapzoom">${button('zoom','Приблизить',icon('add'),1)}${button('zoom','Отдалить',icon('minimize'),-1)}
+      ${button('locate','Показать все камеры')}</div>
+    ${floor ? '<small>Демонстрационная схема · Элиста, ул. В.И.Ленина, 255А</small>' : ''}
     </div>`;
 }
 
@@ -438,6 +451,9 @@ function menu(anchor, content, kind = 'simple-menu') {
   if (kind === 'main-menu') {
     x = rect.right - popup.offsetWidth;
     y = rect.top - 5;
+  } else if (kind === 'camera-menu') {
+    x = rect.right - popup.offsetWidth - 16;
+    y = rect.top - 6;
   } else if (kind === 'staff-search') {
     x = rect.left - 13;
     y = rect.top;
@@ -735,12 +751,17 @@ document.addEventListener('click', e => {
     case 'home': home(); break;
     case 'menu': mainMenu(btn); break;
     case 'logout': confirmAction('Выйти из профиля?', () => home('login')); break;
-    case 'options':
-      menu(btn,(ids.includes(id) ? item('swap','Сменить камеру',id) + item('remove','Удалить камеру',id,'danger') + '<hr>' : '') +
-        item('floor','В помещении',id) + item('map','На карте',id) +
-        item('motion',`${saved.motion.includes(id) ? '✓ ' : ''}Индикация движения`,id) +
-        '<hr>' + item('video',sources.has(id) ? 'Вернуть кадр' : 'Открыть видеофайл…',id));
+    case 'options': {
+      const on = saved.motion.includes(id);
+      const row = (name, title, glyph = name, cls = '', hint = title) => button(name,hint,icon(glyph) + title,id,cls);
+      menu(btn,button('dismiss','Закрыть',icon('close'),'','floating-close') +
+        (ids.includes(id) ? row('swap','Сменить камеру') + row('remove','Удалить камеру','delete') : '') +
+        row('floor','В помещении') + row('map','На карте') +
+        row('motion','Индикация движения','motion',on ? 'on' : '',`Индикация движения: ${on ? 'включена' : 'выключена'}`),'camera-menu');
       break;
+    }
+    case 'cluster': menu(btn,clusters[id][2].map(n => item('camera',cameras[n][0],n)).join('')); break;
+    case 'locate': selected = null; mapZoom = 1; render(); break;
     case 'motion':
       saved.motion = saved.motion.includes(id) ? saved.motion.filter(n => n !== id) : [...saved.motion,id];
       save(); render(); break;
@@ -804,7 +825,7 @@ document.addEventListener('click', e => {
       sync(); break;
     case 'sound': muted = !muted; btn.innerHTML = icon(muted ? 'mute' : 'sound'); sync(); break;
     case 'export': {
-      if (!sources.has(selected)) return notify('Нет видеозаписи для выгрузки. Откройте видеофайл в меню камеры.');
+      if (!sources.has(selected)) return notify('Нет видеозаписи для выгрузки. Откройте видеофайл на панели прототипа.');
       const a = document.createElement('a');
       a.href = sources.get(selected);
       a.download = `camera-${selected+1}`;
