@@ -24,7 +24,12 @@ const cameras = [
   ['Камера_PTZ_OMNY', 'assets/omny.jpg', 23, 22],
   ['АХО_Камера 19 Кабинет 111 Блок 2_Отдел продаж 1_60', 'assets/office19.jpg', 36, 22],
   ['АХО_Камера 25 Кабинет 115 Блок 2 (Отдел продаж)_60', 'assets/office25.jpg', 70, 44],
-  ['АХО_Камера 26 Кабинет 115 Блок 2 (Отдел продаж)_60', 'assets/office26.jpg', 74, 77]
+  ['АХО_Камера 26 Кабинет 115 Блок 2 (Отдел продаж)_60', 'assets/office26.jpg', 74, 77],
+  ['02_Общий вид_60', 'assets/elista-2.jpg', 45, 26],
+  ['03_Общий вид+Вход на склад_365', 'assets/elista-3.jpg', 62, 48],
+  ['04_Вход в ОКЗ_60', 'assets/elista-4.jpg', 29, 49],
+  ['05_ОКЗ_60', 'assets/elista-5.jpg', 82, 24],
+  ['06_Общий вид_60', 'assets/elista-6.jpg', 65, 86]
 ];
 const discovered = [0,1,2,9,3,10,11,12];
 const locations = [
@@ -35,7 +40,9 @@ const locations = [
   {city:'Алматы', address:'Спортивный комплекс', room:'БАССЕЙН', ids:[10]},
   {city:'г. Архангельск', address:'Детский центр', room:'1 ЭТАЖ', ids:[2,3,9]},
   {city:'г. Абакан', address:'Территория', room:'ДВОР', ids:[1]},
-  {city:'г. Элиста', address:'ул. В.И.Ленина, д. 255А', room:'1 ЭТАЖ', ids:[0,11,12]}
+  {city:'г. Элиста', address:'ул. В.И.Ленина, д. 255А', room:'1 ЭТАЖ', ids:[0,17,18,19,20,21]},
+  {city:'г. Элиста', address:'ул. В.И.Ленина, д. 255А', room:'СКЛАД', ids:[11]},
+  {city:'г. Элиста', address:'ул. В.И.Ленина, д. 255А', room:'ПЕРЕГОВОРНАЯ', ids:[12]}
 ];
 const people = [
   {name:'Пятков Денис', role:'Руководитель направления (3 категория)', photo:'pyatkov', card:'7800000000000001'},
@@ -52,7 +59,7 @@ const events = Array.from({length: 54}, (_, i) => ({
 const range = count => Array.from({length:count}, (_, i) => i);
 const saved = {
   screens:[{name:'Экран 1', ids:range(4)}], active:0, links:{}, passes:{},
-  dark:false, auto:true, top:false, motion:[], messages:[]
+  dark:false, auto:true, top:false, motion:{}, messages:[]
 };
 // Места и количества из макета; демонстрационные камеры распределены по ним по кругу.
 const clusters = [[54.7,36,10],[41.5,49,8],[43.4,41.1,2],[34,48.6,5],[36.8,52.4,2],[45.9,54.6,4],[48.2,70.4,9],[39.1,88.1,7]]
@@ -62,13 +69,37 @@ const key = 'sabyguard.prototype.v1';
 try {
   Object.assign(saved, JSON.parse(localStorage.getItem(key)));
 } catch { /* При запрете хранилища доступен текущий сеанс. */ }
+// В старой версии сохранялся только список камер с подсветкой.
+if (Array.isArray(saved.motion)) saved.motion = Object.fromEntries(saved.motion.map(id => [id,{blink:true}]));
 const screenData = () => saved.screens[saved.active];
 const sources = new Map();
-let device = 2, dots = true, mode = 'grid', selected = null, pinned = null;
-let editing = false, draft, undo, redo, zoom, placing = false;
+let device = 2, dots = true, mode = 'grid', selected = null;
+let editing = false, draft, undo, redo, zoom, returnTo = null;
 let mapZoom = 1, offline = false, muted = false;
-let live = true, playing = true, speed = 1, unit = 3600000; // unit: цена деления шкалы
-let moment = Date.now(), last = performance.now(), archiveEnd = moment;
+const playbackByScreen = new WeakMap();
+function playback() {
+  const screen = screenData();
+  if (!playbackByScreen.has(screen)) playbackByScreen.set(screen,{clocks:new Map(), pinned:new Set()});
+  return playbackByScreen.get(screen);
+}
+function timeline(id) {
+  const {clocks} = playback();
+  if (!clocks.has(id)) {
+    const now = Date.now();
+    clocks.set(id,{live:true, playing:true, speed:1, unit:3600000, moment:now, last:now, archiveEnd:now});
+  }
+  return clocks.get(id);
+}
+function togglePin(id) {
+  const {clocks,pinned} = playback();
+  // Set сохраняет порядок подключения. Участники держат одни часы даже после выхода ведущей.
+  if (pinned.delete(id)) clocks.delete(id);
+  else {
+    if (pinned.size) clocks.set(id,timeline(pinned.values().next().value));
+    pinned.add(id);
+  }
+  sync();
+}
 
 function message(text, buttons) {
   popup.hidePopover();
@@ -97,6 +128,7 @@ const glyphs = {
   home:'M4 6h11q2 0 2 2v8q0 2-2 2H4q-2 0-2-2V8q0-2 2-2M17 10l5-4v12l-5-4',
   map:'M20 10q0 4-8 12Q4 14 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
   eye:'M1 12q11-15 22 0Q12 27 1 12ZM16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+  live:'M2 19q2-10 11-10V4l9 8-9 7v-5q-7-1-11 5Z',
   journal:'M5 17h14l-2-4V9a5 5 0 0 0-10 0v4ZM10 20q2 3 4 0',
   pin:'M10 3h9l-1 3v5l3 4H8l3-4V6ZM14 15v7',
   layout:'M4 2h16q2 0 2 2v16q0 2-2 2H4q-2 0-2-2V4q0-2 2-2ZM2 10h10M12 2v20',
@@ -164,7 +196,7 @@ function renderPanel() {
     </div>
     <div class="switches">
       ${toggle('many','Много экранов',saved.screens.some(s => s.demo))}
-      ${toggle('motion','Индикация',saved.motion.length > 0)}
+      ${toggle('motion','Индикация',!saved.motionPaused && Object.keys(saved.motion).length > 0)}
       ${mode === 'player' ? item('video',sources.has(selected) ? 'Вернуть кадр' : 'Открыть видеофайл…',selected,'link') : ''}
     </div>
     <div class="offline">${toggle('offline','Оффлайн-режим',offline)}</div>
@@ -224,8 +256,8 @@ function render() {
 
 function home(next = 'grid') {
   mode = next;
-  selected = pinned = null;
-  editing = placing = false;
+  selected = null;
+  editing = false;
   render();
 }
 function frame(id) {
@@ -261,28 +293,33 @@ function renderDiscovery() {
   };
 }
 function controls(id, full = false) {
+  const {playing,speed} = timeline(id);
   const marks = events.filter(e => e.id === id).map(e =>
     `<i data-time="${e.time}" class="mark"></i>`).join('');
-  return `<div class="controls ${full ? 'full' : ''}">
+  return `<div class="controls ${full ? 'full' : ''}" data-id="${id}">
     ${full ? button('fold','Свернуть или развернуть шкалу') : ''}
     <div class="track">${marks}<input type="range" min="0" max="10000" aria-label="Общий архив"><div class="scale"></div></div>
     <div class="transport">
       <div>${button('seek','Назад на 10 секунд',svg('a8ea0b4f39e94bc0'),-10)}
         ${button('play', playing ? 'Пауза' : 'Воспроизвести', svg(playing ? 'de306138ff81cfcd' : 'cfdbc0ed4995b3d3'))}
         ${button('seek','Вперёд на 10 секунд',svg('73cff5378337571f'),10)}
-        ${full ? button('sound','Звук',icon(muted ? 'mute' : 'sound')) + button('speed','Скорость архива',`${speed}×`) : ''}</div>
-      ${button('clock','Дата и время архива','')}
-      <div>${button('live','К прямому эфиру','LIVE')}
-        ${full ? button('eye','Связи камер') + button('journal','Журнал событий') + button('export','Выгрузить запись') +
+        ${full ? button('sound','Звук',icon(muted ? 'mute' : 'sound')) : ''}
+        ${button('speed','Скорость архива',`${speed}×`)}</div>
+      <div class="time-controls">
+        ${full ? '' : button('live','К прямому эфиру',icon('live') + 'Сегодня')}
+        ${button('clock','Дата и время архива','')}
+      </div>
+      <div>${full ? button('live','К прямому эфиру','LIVE') : ''}
+        ${full ? button('eye','Телепорт') + button('journal','Журнал событий') + button('export','Выгрузить запись') +
           button('span','Масштаб шкалы',icon('zoomIn')) + button('download','Сохранить кадр')
-          : button('pin','Закрепить управление',icon('pin'),id)}</div>
+          : button('pin','Синхронизировать камеру',icon('pin'),id)}</div>
     </div></div>`;
 }
 function renderGrid() {
   const ids = editing ? draft : screenData().ids;
   const cols = ids.length > 6 ? Math.ceil(Math.sqrt(ids.length)) : ids.length > 1 ? 2 : 1;
   const grid = `<div class="grid" style="--columns:${cols};--rows:${Math.ceil(ids.length / cols) || 1}">
-    ${ids.map(id => `<article class="tile ${pinned === id ? 'pinned' : ''}" data-id="${id}" draggable="${editing}">
+    ${ids.map(id => `<article class="tile" data-id="${id}" draggable="${editing}">
       <button class="picture" data-action="${editing ? 'swap' : 'camera'}" data-value="${id}" aria-label="Камера ${id+1}: ${cameras[id][0]}">
         ${frame(id)}<span class="label">Камера ${id+1}</span>
       </button>
@@ -314,6 +351,13 @@ function setCameras(ids) {
     redo = [];
     draft = ids;
   } else {
+    const {pinned,clocks} = playback();
+    for (const id of screenData().ids) {
+      if (!ids.includes(id)) {
+        pinned.delete(id);
+        clocks.delete(id);
+      }
+    }
     screenData().ids = ids;
     save();
     return home();
@@ -321,20 +365,18 @@ function setCameras(ids) {
   render();
 }
 function renderPlayer() {
-  const links = saved.links[selected] || [];
+  const location = locations.find(group => group.ids.includes(selected));
   workspace.innerHTML = `<div class="player">
     <div class="crumb">${button('home','Вернуться к камерам',icon('prev'))}
-      <b>${cameras[selected][0]}</b> ${placing ? 'Укажите точку перехода на кадре' + item('cancelLink','Отменить')
-        : 'г. Элиста, ул. В.И.Ленина, д. 255А'}</div>
-    <div class="stage ${placing ? 'placing' : ''}">
-      <div class="media">${frame(selected)}
-        ${links.map(({target,x,y}) => `<div class="spot" style="left:${x}%;top:${y}%">${button('camera',cameras[target][0],icon('eye'),target)}</div>`).join('')}
-      </div>
+      <b>${cameras[selected][0]}</b> ${location.city}, ${location.address}</div>
+    <div class="stage" data-id="${selected}">
+      <div class="media">${frame(selected)}</div>
       ${button('options','Меню камеры',icon('options'),selected)}
       ${button('prev','Предыдущая камера')}${button('next','Следующая камера')}
     </div>${controls(selected,true)}</div>`;
   const media = $('.media');
   const source = media.firstElementChild;
+  for (const link of saved.links[selected] || []) showTeleport(link);
   function fit() {
     const ratio = source instanceof HTMLVideoElement ? source.videoWidth / source.videoHeight : source.naturalWidth / source.naturalHeight;
     media.style.setProperty('--aspect',ratio);
@@ -342,10 +384,11 @@ function renderPlayer() {
   if (source.complete) fit();
   else source.addEventListener(source.tagName === 'VIDEO' ? 'loadedmetadata' : 'load', fit, {once:true});
 }
-function openPlayer(id) {
+function openPlayer(id, from = null) {
   mode = 'player';
   selected = id;
-  placing = editing = false;
+  returnTo = from;
+  editing = false;
   render();
 }
 
@@ -418,15 +461,16 @@ const shortDate = time => new Date(time).toLocaleDateString('ru-RU',{day:'numeri
   .replace(/(\p{L}{3}).*/u,'$1');
 const dateLabel = time => new Date(time).toDateString() === new Date().toDateString() ? 'Сегодня' : shortDate(time);
 // Деление шкалы занимает 56 px, как в макете. Справа от текущего времени остаётся запас.
-const trackSpan = () => (workspace.querySelector('.controls')?.clientWidth || 1280) / 56 * unit;
-const liveEnd = () => Date.now() + unit * 1.25;
-function trackEnd() {
-  if (live) return liveEnd();
-  const span = trackSpan();
-  if (moment > archiveEnd || moment < archiveEnd - span) archiveEnd = Math.min(liveEnd(), moment + span / 2);
-  return archiveEnd;
+const trackSpan = clock => (workspace.querySelector('.controls')?.clientWidth || 1280) / 56 * clock.unit;
+const liveEnd = clock => clock.last + clock.unit * 1.25;
+function trackEnd(clock, span = trackSpan(clock)) {
+  if (clock.live) return liveEnd(clock);
+  if (clock.moment > clock.archiveEnd || clock.moment < clock.archiveEnd - span) {
+    clock.archiveEnd = Math.min(liveEnd(clock), clock.moment + span / 2);
+  }
+  return clock.archiveEnd;
 }
-function ticks(end, span) {
+function ticks(end, span, unit) {
   const offset = new Date(end).getTimezoneOffset() * 60000;
   const first = Math.floor((end - span - offset) / unit) * unit + offset;
   return range(Math.ceil(span / unit) + 2).map(i => {
@@ -436,29 +480,99 @@ function ticks(end, span) {
       unit < 60000 ? label : label.slice(0,5)}</span>`;
   }).join('');
 }
+function motionInPeriod(rule,time) {
+  if (!rule.timed) return true;
+  return rule.from <= rule.to ? time >= rule.from && time <= rule.to : time >= rule.from || time <= rule.to;
+}
+let audio, lastSound = -1;
+function enableMotionSound() {
+  if (saved.motionPaused || !Object.values(saved.motion).some(rule => rule.sound)) return;
+  if (!globalThis.AudioContext) return notify('Браузер не поддерживает звуковые оповещения');
+  audio ??= new AudioContext();
+  if (audio.state === 'suspended') audio.resume().catch(() => notify('Не удалось включить звук. Проверьте разрешения браузера.'));
+}
+// После перезагрузки браузер разрешает звук только после действия пользователя.
+document.addEventListener('click',enableMotionSound,{once:true});
+function motionSound() {
+  const tone = audio.createOscillator();
+  const gain = audio.createGain();
+  const start = audio.currentTime;
+  tone.frequency.value = 880;
+  gain.gain.setValueAtTime(0,start);
+  gain.gain.linearRampToValueAtTime(.1,start + .015);
+  gain.gain.exponentialRampToValueAtTime(.0001,start + .4);
+  tone.connect(gain).connect(audio.destination);
+  tone.start(start);
+  tone.stop(start + .4);
+}
 function sync() {
-  const end = trackEnd();
-  const span = trackSpan();
-  const progress = 1 - (end - moment) / span;
-  const labels = ticks(end, span);
+  const {clocks,pinned} = playback();
+  const now = Date.now();
+  for (const clock of new Set(clocks.values())) {
+    if (clock.playing) clock.moment += (now - clock.last) * clock.speed;
+    clock.last = now;
+    if (clock.live || (clock.playing && clock.moment >= now)) {
+      clock.live = true;
+      clock.moment = now;
+      clock.speed = 1;
+    }
+  }
   workspace.querySelectorAll('.controls').forEach(bar => {
+    const id = +bar.dataset.id;
+    const clock = timeline(id);
+    const {moment,live,playing,speed,unit} = clock;
+    const span = trackSpan(clock);
+    const end = trackEnd(clock,span);
     const input = bar.querySelector('input');
-    input.value = progress * 10000;
-    input.style.setProperty('--pos',progress);
-    bar.querySelector('[data-action=clock]').textContent = `${dateLabel(moment)}  ${dateTime(moment)}`;
+    input.value = (1 - (end - moment) / span) * 10000;
+    input.style.setProperty('--pos',Math.min(1,1 - (end - now) / span));
+    const tile = bar.closest('.tile');
+    if (tile) {
+      const pin = bar.querySelector('[data-action=pin]');
+      const active = pinned.has(id);
+      tile.classList.toggle('pinned',active);
+      pin.ariaPressed = String(active);
+      pin.title = pin.ariaLabel = !active ? 'Синхронизировать камеру' :
+        id === pinned.values().next().value ? 'Отключить синхронизацию ведущей камеры' : 'Отключить синхронизацию камеры';
+    }
+    const play = bar.querySelector('[data-action=play]');
+    const label = playing ? 'Пауза' : 'Воспроизвести';
+    if (play.title !== label) {
+      play.title = play.ariaLabel = label;
+      play.innerHTML = svg(playing ? 'de306138ff81cfcd' : 'cfdbc0ed4995b3d3');
+    }
+    bar.querySelector('[data-action=clock]').textContent = `${tile && !live ? shortDate(moment) : dateLabel(moment)}  ${dateTime(moment)}`;
+    bar.querySelector('[data-action=speed]').textContent = `${speed}×`;
     bar.querySelectorAll('[data-action=live],[data-action=speed]').forEach(btn => btn.hidden = live);
-    bar.querySelector('.scale').innerHTML = labels;
+    const scale = bar.querySelector('.scale');
+    const key = `${span}:${unit}:${Math.floor(end / (unit / 56))}`;
+    if (scale.dataset.key !== key) {
+      scale.dataset.key = key;
+      scale.innerHTML = ticks(end,span,unit);
+    }
     bar.querySelectorAll('.mark').forEach(mark => {
       const x = (1 - (end - Number(mark.dataset.time)) / span) * 100;
       mark.hidden = x < 0 || x > 100;
       mark.style.left = `${x}%`;
     });
   });
-  workspace.querySelectorAll('.tile').forEach(tile => {
-    tile.classList.toggle('motion', live && saved.motion.includes(+tile.dataset.id) && moment % 15000 < 10000);
+  // Демо: 10 секунд движения раз в 15 секунд, один сигнал на событие для всех камер.
+  const cycle = Math.floor(now / 15000);
+  const moving = !editing && !saved.motionPaused && now % 15000 < 10000;
+  const time = dateTime(now).slice(0,5);
+  workspace.querySelectorAll('.tile, .stage').forEach(tile => {
+    const id = +tile.dataset.id;
+    const rule = saved.motion[id];
+    const active = moving && rule && timeline(id).live && motionInPeriod(rule,time);
+    tile.classList.toggle('motion',!!(active && rule.blink));
+    if (active && rule.sound && audio?.state === 'running' && lastSound !== cycle) {
+      lastSound = cycle;
+      motionSound();
+    }
   });
   workspace.querySelectorAll('video').forEach(video => {
     if (!Number.isFinite(video.duration) || !video.duration) return;
+    const {moment,playing,speed} = timeline(+video.dataset.camera);
     const offset = (moment / 1000) % video.duration;
     if (Math.abs(video.currentTime - offset) > (playing ? 0.5 : 0.04)) video.currentTime = offset;
     video.playbackRate = speed;
@@ -467,26 +581,15 @@ function sync() {
     else if (video.paused) video.play().catch(() => {});
   });
 }
-function seek(time, play = playing) {
-  if (live) archiveEnd = liveEnd();
-  live = time >= Date.now() - 250 && play;
-  playing = play;
-  moment = Math.min(time,Date.now());
-  last = performance.now();
-  if (live) speed = 1;
-  workspace.querySelectorAll('[data-action=play]').forEach(btn => {
-    btn.title = btn.ariaLabel = playing ? 'Пауза' : 'Воспроизвести';
-    btn.innerHTML = svg(playing ? 'de306138ff81cfcd' : 'cfdbc0ed4995b3d3');
-  });
-  if ($('[data-action=speed]')) $('[data-action=speed]').textContent = `${speed}×`;
+function seek(clock, time, play = clock.playing) {
+  clock.last = Date.now();
+  if (clock.live) clock.archiveEnd = liveEnd(clock);
+  clock.live = time >= clock.last - 250 && play;
+  clock.playing = play;
+  clock.moment = Math.min(time,clock.last);
   sync();
 }
 setInterval(() => {
-  const now = performance.now();
-  if (playing) moment += (now - last) * speed;
-  last = now;
-  if (!live && playing && moment >= Date.now()) return seek(Date.now());
-  if (live) moment = Date.now();
   if (mode === 'player' || mode === 'grid') sync();
 }, 300);
 
@@ -499,7 +602,7 @@ function menu(anchor, content, kind = 'simple-menu') {
   if (kind === 'main-menu') {
     x = rect.right - popup.offsetWidth;
     y = rect.top - 5;
-  } else if (kind === 'camera-menu') {
+  } else if (kind === 'camera-menu' || kind === 'motion-settings') {
     x = rect.right - popup.offsetWidth - 16;
     y = rect.top - 6;
   } else if (kind === 'staff-search') {
@@ -511,6 +614,50 @@ function menu(anchor, content, kind = 'simple-menu') {
   }
   popup.style.left = `${Math.max(4,Math.min(x,innerWidth - popup.offsetWidth - 16))}px`;
   popup.style.top = `${Math.max(2,Math.min(y,innerHeight - popup.offsetHeight - 4))}px`;
+}
+function motionSettings(id) {
+  const rule = saved.motion[id] || {};
+  const anchor = workspace.querySelector(`[data-action=options][data-value="${id}"]`);
+  menu(anchor,`<form aria-label="Индикация движения">
+    <div class="motion-head">
+      <h2>Индикация движения</h2>
+      <button class="motion-save" type="submit" title="Сохранить" aria-label="Сохранить" hidden>${icon('apply')}</button>
+      ${button('dismiss','Закрыть',icon('close'))}
+    </div>
+    <div class="motion-row">
+      <label><input type="checkbox" name="timed">Время</label>
+      <div class="motion-period">
+        <input type="time" name="from" aria-label="Начало периода" required> -
+        <input type="time" name="to" aria-label="Конец периода" required>
+      </div>
+      <label><input type="checkbox" name="sound">Звук</label>
+      <label><input type="checkbox" name="blink">Индикация</label>
+    </div>
+  </form>`,'motion-settings');
+  const form = popup.querySelector('form');
+  const {timed,from,to,sound,blink} = form.elements;
+  timed.checked = !!rule.timed;
+  from.value = rule.from || '00:00';
+  to.value = rule.to || '23:59';
+  sound.checked = !!rule.sound;
+  blink.checked = !!rule.blink;
+  from.disabled = to.disabled = !timed.checked;
+  form.oninput = () => {
+    from.disabled = to.disabled = !timed.checked;
+    form.querySelector('.motion-save').hidden = false;
+  };
+  form.onsubmit = e => {
+    e.preventDefault();
+    if (sound.checked || blink.checked) {
+      saved.motion[id] = {timed:timed.checked,from:from.value,to:to.value,sound:sound.checked,blink:blink.checked};
+      saved.motionPaused = false;
+    } else delete saved.motion[id];
+    popup.hidePopover();
+    save();
+    enableMotionSound();
+    renderPanel();
+    sync();
+  };
 }
 function mainMenu(anchor) {
   function row(action, title, hint) {
@@ -539,14 +686,16 @@ function modal(title, content) {
   dialog.showModal();
 }
 function picker(replace = null, ids = editing ? draft : screenData().ids) {
+  const teleport = replace === 'teleport';
   const selectedIds = new Set(replace === null ? ids : []);
   const cities = [...new Set(locations.map(group => group.city))];
+  const groups = teleport ? locations.toSorted((a,b) => Number(b.city === 'г. Элиста') - Number(a.city === 'г. Элиста')) : locations;
   const removedTags = new Set();
   let city = '', room = null, marked = false;
   const applyTitle = replace === null ? 'Добавить выбранные камеры' : 'Заменить камеру';
   const today = new Date();
   popup.hidePopover();
-  dialog.innerHTML = `<div class="camera-picker">
+  dialog.innerHTML = `<div class="camera-picker ${teleport ? 'teleport-picker' : ''}">
     <div class="picker-head">
       <h2 id="title">Камеры</h2>
       <button class="picker-apply" aria-label="${applyTitle}" title="${applyTitle}">${icon('add')}</button>
@@ -587,16 +736,22 @@ function picker(replace = null, ids = editing ? draft : screenData().ids) {
   }
   function showResults() {
     const query = search.value.trim().toLowerCase();
-    results.innerHTML = locations.map(group => {
+    results.innerHTML = groups.map(group => {
       if ((city && city !== group.city) || (room && room !== group)) return '';
       const address = `${group.city} › ${group.city}, ${group.address}`;
       const visible = group.ids.filter(id => (!marked || selectedIds.has(id)) &&
         `${group.room} ${address} ${cameras[id][0]} Камера ${id+1}`.toLowerCase().includes(query));
       if (!visible.length) return '';
-      return `<div class="location-title"><b title="${group.room}">${group.room}</b>${visible.length}<span title="${address}">${address}</span></div>` +
+      const title = teleport && group.room === '1 ЭТАЖ' ? `${group.city}, ${group.address}`.toUpperCase() : group.room;
+      return `<div class="location-title"><b title="${title}">${title}</b>${visible.length}<span>${title === group.room ? address : ''}</span></div>` +
         visible.map(id => {
-          const disabled = replace !== null && ids.includes(id);
           const name = cameras[id][0];
+          if (teleport) {
+            const disabled = id === selected || saved.links[selected]?.some(link => link.target === id);
+            return `<button class="destination" data-action="target" data-value="${id}" ${disabled ? 'disabled' : ''}>
+              <img src="${cameras[id][1]}" alt="" loading="lazy"><span>${name}</span></button>`;
+          }
+          const disabled = replace !== null && ids.includes(id);
           return `<div class="camera-option">
             <label><input type="${replace === null ? 'checkbox' : 'radio'}" name="pick" value="${id}" aria-label="${name}"
               ${disabled ? 'disabled' : ''} ${selectedIds.has(id) ? 'checked' : ''}>
@@ -745,19 +900,67 @@ function screenForm(create) {
     changeScreen(create ? saved.screens.length - 1 : saved.active);
   };
 }
-function linkPicker(e) {
-  const rect = $('.media').getBoundingClientRect();
-  const x = 100 * (e.clientX - rect.left) / rect.width;
-  const y = 100 * (e.clientY - rect.top) / rect.height;
+function dropTeleport(target) {
+  dialog.close();
   const links = saved.links[selected] ||= [];
-  modal('Переход на камеру', `<div class="list">${cameras.map(([name],i) =>
-    i === selected || links.some(l => l.target === i) ? '' : item('target', name,i)).join('')}</div>`);
-  dialog.querySelectorAll('[data-action=target]').forEach(btn => btn.onclick = () => {
-    links.push({target:+btn.dataset.value,x,y});
-    save();
-    placing = false;
-    render();
-  });
+  if (target === selected || !cameras[target] || links.length >= 8 || links.some(link => link.target === target)) return;
+  const link = {target,x:50,y:50};
+  links.push(link);
+  returnTo = null;
+  save();
+  const marker = showTeleport(link);
+  marker.focus({preventScroll:true});
+  if (!calm.matches) marker.animate([
+    {translate:`0 -${$('.stage').clientHeight / 2 + 20}px`, easing:'ease-in'},
+    {translate:'0 0', offset:.7, easing:'ease-out'},
+    {translate:'0 -12px', offset:.85, easing:'ease-in'},
+    {translate:'0 0'}
+  ],550);
+}
+function showTeleport(link) {
+  const media = $('.media');
+  const name = cameras[link.target][0];
+  media.insertAdjacentHTML('beforeend',button('teleport',`Перейти: ${name}`,icon('eye'),link.target,'teleport'));
+  const marker = media.lastElementChild;
+  function position(x,y) {
+    marker.style.left = `clamp(16px, ${x}%, 100% - 16px)`;
+    marker.style.top = `clamp(16px, ${y}%, 100% - 16px)`;
+  }
+  position(link.x,link.y);
+  let dragged = false;
+  marker.onpointerdown = start => {
+    if (!start.isPrimary || start.button !== 0) return;
+    marker.getAnimations().forEach(animation => animation.finish());
+    marker.setPointerCapture(start.pointerId);
+    dragged = false;
+    const rect = media.getBoundingClientRect();
+    marker.onpointermove = marker.onpointerup = e => {
+      if (e.pointerId !== start.pointerId) return;
+      const dx = e.clientX - start.clientX, dy = e.clientY - start.clientY;
+      if (e.type === 'pointerup') marker.onpointermove = marker.onpointerup = null;
+      if (!dragged && Math.hypot(dx,dy) < 4) return;
+      dragged = true;
+      const x = Math.max(0,Math.min(100,link.x + dx * 100 / rect.width));
+      const y = Math.max(0,Math.min(100,link.y + dy * 100 / rect.height));
+      position(x,y);
+      if (e.type === 'pointerup') {
+        Object.assign(link,{x,y});
+        save();
+      }
+    };
+    marker.onlostpointercapture = () => {
+      marker.onpointermove = marker.onpointerup = null;
+      position(link.x,link.y);
+    };
+  };
+  marker.onclick = e => {
+    if (dragged && e.detail) e.stopPropagation();
+  };
+  marker.oncontextmenu = e => {
+    e.preventDefault();
+    menu(marker,item('unlink',`Удалить: ${name}`,link.target,'danger'));
+  };
+  return marker;
 }
 function attachVideo(id) {
   const input = $('#videoFile');
@@ -780,13 +983,12 @@ function attachVideo(id) {
 
 document.addEventListener('click', e => {
   const btn = e.target.closest('[data-action]');
-  if (!btn) {
-    if (placing && e.target.closest('.media')) linkPicker(e);
-    return;
-  }
+  if (!btn) return;
   const action = btn.dataset.action;
   const id = Number(btn.dataset.value);
   const ids = mode === 'empty' ? [] : editing ? draft : screenData().ids;
+  const bar = btn.closest('.controls');
+  const clock = bar && timeline(+bar.dataset.id);
   if (popup.contains(btn) && !['clearSearch','search','morePeople','settings'].includes(action)) popup.hidePopover();
   switch (action) {
     case 'dismiss': if (dialog.open) dialog.close(); break;
@@ -800,7 +1002,7 @@ document.addEventListener('click', e => {
     case 'menu': mainMenu(btn); break;
     case 'logout': confirmAction('Выйти из профиля?', () => home('login')); break;
     case 'options': {
-      const on = saved.motion.includes(id);
+      const on = !saved.motionPaused && !!saved.motion[id];
       const row = (name, title, glyph = name, cls = '', hint = title) => button(name,hint,icon(glyph) + title,id,cls);
       menu(btn,button('dismiss','Закрыть',icon('close'),'','floating-close') +
         (ids.includes(id) ? row('swap','Сменить камеру') + row('remove','Удалить камеру','delete') : '') +
@@ -810,9 +1012,7 @@ document.addEventListener('click', e => {
     }
     case 'cluster': menu(btn,clusters[id][2].map(n => item('camera',cameras[n][0],n)).join('')); break;
     case 'locate': selected = null; mapZoom = 1; render(); break;
-    case 'motion':
-      saved.motion = saved.motion.includes(id) ? saved.motion.filter(n => n !== id) : [...saved.motion,id];
-      save(); render(); break;
+    case 'motion': motionSettings(id); break;
     case 'video':
       if (sources.has(id)) {
         URL.revokeObjectURL(sources.get(id)); sources.delete(id); render();
@@ -825,7 +1025,10 @@ document.addEventListener('click', e => {
     case 'prev':
     case 'next': {
       const list = ids.includes(selected) ? ids : range(cameras.length);
-      openPlayer(list[(list.indexOf(selected) + (action === 'next' ? 1 : -1) + list.length) % list.length]);
+      const next = list[(list.indexOf(selected) + (action === 'next' ? 1 : -1) + list.length) % list.length];
+      const {clocks,pinned} = playback();
+      if (!pinned.has(next)) clocks.set(next,{...timeline(selected)});
+      openPlayer(next);
       break;
     }
     case 'map':
@@ -833,7 +1036,7 @@ document.addEventListener('click', e => {
       const shots = action === 'map' ? visibleShots() : [];
       selected = btn.dataset.value === '' ? (['map','floor'].includes(mode) ? selected : null) : id;
       mapZoom = selected === null ? 1 : 1.4;
-      mode = action; editing = placing = false; render();
+      mode = action; editing = false; render();
       flyToMap(shots);
       break;
     }
@@ -867,13 +1070,15 @@ document.addEventListener('click', e => {
         changeScreen(0);
       }); break;
     case 'scroll': $('#tabs div').scrollBy({left:id * 250,behavior:'smooth'}); break;
-    case 'play': seek(moment,!playing); break;
-    case 'seek': seek(moment + id*1000); break;
-    case 'live': seek(Date.now(),true); break;
-    case 'speed': speed = speed === 4 ? .5 : speed * 2; seek(moment - (live ? 30000 : 0)); break;
+    case 'play': seek(clock,clock.moment,!clock.playing); break;
+    case 'seek': seek(clock,clock.moment + id*1000); break;
+    case 'live': seek(clock,Date.now(),true); break;
+    case 'speed':
+      clock.speed = clock.speed === 4 ? .5 : clock.speed * 2;
+      seek(clock,clock.moment - (clock.live ? 30000 : 0)); break;
     case 'span':
-      unit = unit === 3600000 ? 300000 : unit === 300000 ? 2000 : 3600000;
-      archiveEnd = Math.min(liveEnd(),moment + trackSpan()/2);
+      clock.unit = clock.unit === 3600000 ? 300000 : clock.unit === 300000 ? 2000 : 3600000;
+      clock.archiveEnd = Math.min(liveEnd(clock),clock.moment + trackSpan(clock)/2);
       sync(); break;
     case 'sound': muted = !muted; btn.innerHTML = icon(muted ? 'mute' : 'sound'); sync(); break;
     case 'export': {
@@ -884,21 +1089,25 @@ document.addEventListener('click', e => {
       a.click(); break;
     }
     case 'fold': btn.closest('.controls').classList.toggle('folded'); break;
-    case 'pin': pinned = pinned === id ? null : id; render(); break;
+    case 'pin': togglePin(id); break;
     case 'clock': {
+      const target = clock || timeline(selected ?? playback().pinned.values().next().value ?? ids[0]);
       const local = t => new Date(t - new Date(t).getTimezoneOffset()*60000).toISOString().slice(0,19);
-      modal('Дата и время архива',`<form><input aria-label="Дата и время" type="datetime-local" step="1" required value="${local(moment)}" max="${local(Date.now())}">
+      modal('Дата и время архива',`<form><input aria-label="Дата и время" type="datetime-local" step="1" required value="${local(target.moment)}" max="${local(Date.now())}">
         <button class="primary">Перейти</button></form>`);
       $('dialog form').onsubmit = ev => {
-        ev.preventDefault(); seek(new Date($('dialog input').value).getTime()); dialog.close();
+        ev.preventDefault(); seek(target,new Date($('dialog input').value).getTime()); dialog.close();
       };
       break;
     }
     case 'journal': journal(); break;
     case 'event': {
       const event = events.find(event => event.time === id);
-      seek(id - 3000,true);
-      if (mode === 'grid' && !editing) { pinned = event.id; render(); }
+      seek(timeline(event.id),id - 3000,true);
+      if (mode === 'grid' && !editing) {
+        dialog.close();
+        $(`.tile[data-id="${event.id}"] .track input`)?.focus();
+      }
       else openPlayer(event.id);
       break;
     }
@@ -920,13 +1129,19 @@ document.addEventListener('click', e => {
     }
     case 'eye': {
       const links = saved.links[selected] || [];
-      menu(btn,(links.length < 8 ? item('place','Добавить переход') : '') +
-        links.map(({target},i) => item('unlink',`Удалить: ${cameras[target][0]}`,i,'danger')).join(''));
+      if (links.length >= 8) notify('У камеры уже 8 переходов. Чтобы удалить переход, нажмите на глазик правой кнопкой.');
+      else if (returnTo !== null && !links.some(link => link.target === returnTo)) dropTeleport(returnTo);
+      else picker('teleport');
       break;
     }
-    case 'place': placing = true; render(); break;
-    case 'cancelLink': placing = false; render(); break;
-    case 'unlink': saved.links[selected].splice(id,1); save(); render(); break;
+    case 'target': dropTeleport(id); break;
+    case 'teleport': openPlayer(id,selected); break;
+    case 'unlink': {
+      saved.links[selected] = saved.links[selected].filter(link => link.target !== id);
+      save();
+      $(`.teleport[data-value="${id}"]`).remove();
+      break;
+    }
     case 'settings':
       if (popup.contains(btn)) btn.ariaExpanded = !(btn.nextElementSibling.hidden = !btn.nextElementSibling.hidden);
       else menu(btn,settings(),'settings-menu');
@@ -970,19 +1185,24 @@ document.addEventListener('change', e => {
         for (let i = 1; i < 12; i++) saved.screens.push({name:`Экран ${i+1}`,ids:range(4).map(n => (n+i)%9),demo:true});
       } else saved.screens = saved.screens.filter(s => !s.demo);
       changeScreen(0); break;
-    case 'motion': saved.motion = checked ? [screenData().ids[1] ?? screenData().ids[0] ?? 0] : []; save(); render(); break;
+    case 'motion':
+      saved.motionPaused = !checked;
+      if (checked && !Object.keys(saved.motion).length) saved.motion[screenData().ids[1] ?? screenData().ids[0] ?? 0] = {blink:true};
+      save(); enableMotionSound(); sync(); break;
     case 'auto': case 'top': case 'dark':
       saved[dataset.switch] = checked; save(); guard.classList.toggle('dark', saved.dark); break;
   }
 });
 workspace.addEventListener('pointerdown', e => {
-  if (e.target.type === 'range') e.target.dataset.end = trackEnd();
+  if (e.target.type === 'range') e.target.dataset.end = trackEnd(timeline(+e.target.closest('.controls').dataset.id));
 });
 workspace.addEventListener('pointerup', e => {
   if (e.target.type === 'range') delete e.target.dataset.end;
 });
 workspace.addEventListener('input', e => {
-  if (e.target.type === 'range') seek((+e.target.dataset.end || trackEnd()) - (1 - e.target.value/10000) * trackSpan());
+  if (e.target.type !== 'range') return;
+  const clock = timeline(+e.target.closest('.controls').dataset.id);
+  seek(clock,(+e.target.dataset.end || trackEnd(clock)) - (1 - e.target.value/10000) * trackSpan(clock));
 });
 workspace.addEventListener('dragstart', e => {
   if (editing) e.dataTransfer.setData('text/plain',e.target.closest('.tile').dataset.id);
@@ -1000,13 +1220,10 @@ workspace.addEventListener('drop', e => {
 });
 document.addEventListener('keydown', e => {
   if (dialog.open || popup.matches(':popover-open') || e.target.matches('input,select,textarea')) return;
-  if (e.key === 'Escape') {
-    if (placing) { placing = false; render(); }
-    else home();
-  }
+  if (e.key === 'Escape') home();
   if (mode !== 'player') return;
   if (e.key === 'ArrowLeft') $('[data-action=prev]').click();
   if (e.key === 'ArrowRight') $('[data-action=next]').click();
-  if (e.code === 'Space' && !e.target.closest('button')) { e.preventDefault(); seek(moment,!playing); }
+  if (e.code === 'Space' && !e.target.closest('button')) { e.preventDefault(); $('.full [data-action=play]').click(); }
 });
 render();
