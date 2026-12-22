@@ -200,6 +200,7 @@ button[data-action=options]:hover { background: var(--hover); }
   inset: 50% auto auto 50%; translate: -50% -50%;
   width: max(100cqw,190.2cqh); aspect-ratio: 1010/531; background: url(assets/map.png) center/100% 100%;
 }
+.flying { position: fixed; z-index: 2; object-fit: contain; background: black; pointer-events: none; }
 .plan .spot { transform: translate(-50%,-50%) scale(calc(1/var(--scale))); }
 .map .city .spot button {
   width: 40px; min-height: 40px; border: 3px solid #ec7a4c; border-radius: 50%;

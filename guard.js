@@ -56,11 +56,8 @@ const saved = {
 };
 // Места и количества из макета; демонстрационные камеры распределены по ним по кругу.
 const clusters = [[54.7,36,10],[41.5,49,8],[43.4,41.1,2],[34,48.6,5],[36.8,52.4,2],[45.9,54.6,4],[48.2,70.4,9],[39.1,88.1,7]]
-  .map(([x,y,count],i,all) => {
-    const start = all.slice(0,i).reduce((sum,cluster) => sum + cluster[2],0);
-    return [x,y,range(count).map(n => (start + n) % cameras.length)];
-  });
-const clusterOf = id => clusters.findIndex(cluster => cluster[2].includes(id));
+  .map(([x,y,count],i) => [x,y,range(count).map(n => (i + n * 8) % cameras.length)]);
+const clusterOf = id => id === null ? -1 : id % clusters.length;
 const key = 'sabyguard.prototype.v1';
 try {
   Object.assign(saved, JSON.parse(localStorage.getItem(key)));
@@ -181,6 +178,7 @@ function renderPanel() {
 }
 
 function render() {
+  guard.querySelectorAll('.flying').forEach(node => node.remove());
   popup.hidePopover();
   dialog.close();
   const simple = ['login','minimized'].includes(mode);
@@ -363,6 +361,36 @@ function renderMap() {
       ${button('locate','Показать все камеры')}</div>
     ${floor ? '<small>Демонстрационная схема · Элиста, ул. В.И.Ленина, 255А</small>' : ''}
     </div>`;
+}
+// Кадры, которые видны до перехода; вызывать перед render().
+function visibleShots() {
+  return [...workspace.querySelectorAll('.tile, .media')].map(box => ({
+    id:box.dataset.id ? Number(box.dataset.id) : selected, rect:box.getBoundingClientRect(), node:box.querySelector('.frame, video')
+  }));
+}
+function flyToMap(shots) {
+  if (!shots.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  $('.map').animate({opacity:[0,1]},400);
+  const markers = document.querySelectorAll('.city .spot button');
+  shots.forEach(({id,rect,node},i) => {
+    const marker = markers[clusterOf(id)];
+    const to = marker.getBoundingClientRect();
+    const {width,height} = rect;
+    const side = Math.min(width,height);
+    const x = to.left + to.width / 2 - rect.left - width / 2;
+    const y = to.top + to.height / 2 - rect.top - height / 2;
+    const delay = i * 70;
+    node.className = 'flying';
+    Object.assign(node.style,{left:`${rect.left}px`,top:`${rect.top}px`,width:`${width}px`,height:`${height}px`});
+    guard.append(node);
+    node.animate([
+      {transform:'none', clipPath:'inset(0px 0px round 12px)', opacity:1},
+      {opacity:1, offset:.85},
+      {transform:`translate(${x}px,${y}px) scale(${to.width / side})`,
+        clipPath:`inset(${(height - side) / 2}px ${(width - side) / 2}px round ${side / 2}px)`, opacity:0}
+    ],{duration:900, delay, easing:'cubic-bezier(.5,0,.2,1)', fill:'both'}).onfinish = () => node.remove();
+    marker.animate({scale:[1,1.3,1]},{duration:300, delay:delay + 750});
+  });
 }
 
 const dateTime = new Intl.DateTimeFormat('ru-RU',{timeStyle:'medium'}).format;
@@ -781,10 +809,14 @@ document.addEventListener('click', e => {
       break;
     }
     case 'map':
-    case 'floor':
+    case 'floor': {
+      const shots = action === 'map' ? visibleShots() : [];
       selected = btn.dataset.value === '' ? (['map','floor'].includes(mode) ? selected : null) : id;
       mapZoom = selected === null ? 1 : 1.4;
-      mode = action; editing = placing = false; render(); break;
+      mode = action; editing = placing = false; render();
+      flyToMap(shots);
+      break;
+    }
     case 'zoom':
       if (editing) zoom = Math.min(150,Math.max(50,zoom + id*10));
       else mapZoom = Math.min(2.5,Math.max(1,mapZoom + id*.25));
