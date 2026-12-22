@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SabyGuard | Рабочее место охранника</title>
+  <link rel="icon" href="assets/b3ef303375abb771.svg">
+  <link rel="stylesheet" href="guard.css">
+  <script defer src="guard.js"></script>
+</head>
+<body>
+  <main id="guard">
+    <header>
+      <button class="brand" data-action="home" title="Камеры">
+        <img src="assets/b3ef303375abb771.svg" alt=""><span>saby<b>guard</b></span>
+      </button>
+      <nav id="actions" aria-label="Инструменты"></nav>
+      <nav id="tabs" aria-label="Экраны"></nav>
+      <nav id="views" aria-label="Представление"></nav>
+      <nav id="window" aria-label="Окно"></nav>
+    </header>
+    <section id="workspace" aria-label="Видеонаблюдение"></section>
+    <div id="popup" popover="auto"></div>
+    <dialog aria-labelledby="title"></dialog>
+    <input type="file" accept="video/*" hidden id="videoFile">
+    <output role="status" hidden></output>
+  </main>
+  <aside id="demo" aria-label="Панель прототипа"></aside>
+  <noscript>Для работы прототипа включите JavaScript.</noscript>
+</body>
+</html>
