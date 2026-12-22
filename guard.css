@@ -81,7 +81,7 @@ header { height: 46px; padding-left: 8px; flex-shrink: 0; color: var(--muted); }
 .dots #views button:first-child:not(.active)::after { right: auto; left: -14px; }
 .dots .tile:first-child:not(:hover) .picture::after { right: 20px; top: 19px; box-shadow: 0 calc(100cqh - 46px) #54d6cf; }
 .dots .tile:first-child:not(:hover) .picture::before { left: 9px; top: 19px; }
-#workspace { flex: 1; min-height: 0; display: flex; }
+#workspace { flex: 1; min-height: 0; display: flex; isolation: isolate; }
 .grid {
   width: 100%; display: grid; gap: 8px; padding: 6px 8px 12px;
   grid-template-columns: repeat(var(--columns), minmax(0,1fr));
@@ -200,6 +200,7 @@ button[data-action=options]:hover { background: var(--hover); }
   inset: 50% auto auto 50%; translate: -50% -50%;
   width: max(100cqw,190.2cqh); aspect-ratio: 1010/531; background: url(assets/map.png) center/100% 100%;
 }
+.map.leaving { position: fixed; z-index: -1; margin: 0; pointer-events: none; }
 .flying { position: fixed; z-index: 2; object-fit: contain; background: black; pointer-events: none; }
 .plan .spot { transform: translate(-50%,-50%) scale(calc(1/var(--scale))); }
 .map .city .spot button {

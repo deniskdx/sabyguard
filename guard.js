@@ -179,6 +179,9 @@ function renderPanel() {
 
 function render() {
   guard.querySelectorAll('.flying').forEach(node => node.remove());
+  const map = $('.map:not(.leaving):has(.city)');
+  const mapRect = map?.getBoundingClientRect();
+  const markers = map && [...map.querySelectorAll('.spot button')].map(marker => marker.getBoundingClientRect());
   popup.hidePopover();
   dialog.close();
   const simple = ['login','minimized'].includes(mode);
@@ -216,6 +219,7 @@ function render() {
   }
   renderPanel();
   sync();
+  if (map && !editing && ['grid','player'].includes(mode)) flyFromMap(map,mapRect,markers);
 }
 
 function home(next = 'grid') {
@@ -368,28 +372,44 @@ function visibleShots() {
     id:box.dataset.id ? Number(box.dataset.id) : selected, rect:box.getBoundingClientRect(), node:box.querySelector('.frame, video')
   }));
 }
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const flightTiming = i => ({duration:900, delay:i * 70, easing:'cubic-bezier(.5,0,.2,1)', fill:'both'});
+const inPlace = {transform:'none', clipPath:'inset(0px 0px round 12px)', opacity:1};
+// Кадр rect, сжатый в кружок на месте метки.
+function onMarker({left,top,width,height}, marker) {
+  const side = Math.min(width,height);
+  const x = marker.left + marker.width / 2 - left - width / 2;
+  const y = marker.top + marker.height / 2 - top - height / 2;
+  return {transform:`translate(${x}px,${y}px) scale(${marker.width / side})`,
+    clipPath:`inset(${(height - side) / 2}px ${(width - side) / 2}px round ${side / 2}px)`, opacity:0};
+}
+const placeAt = ({left,top,width,height}) => ({left:`${left}px`,top:`${top}px`,width:`${width}px`,height:`${height}px`});
+function flyFromMap(map, mapRect, markers) {
+  if (calm.matches) return;
+  workspace.querySelectorAll('.tile, .stage').forEach((box,i) => {
+    const id = box.dataset.id ? Number(box.dataset.id) : selected;
+    box.animate([onMarker(box.getBoundingClientRect(),markers[clusterOf(id)]), {opacity:1, offset:.15}, inPlace],
+      {...flightTiming(i), fill:'backwards'});
+  });
+  map.classList.add('leaving');
+  map.inert = true;
+  Object.assign(map.style,placeAt(mapRect));
+  workspace.prepend(map);
+  map.animate({opacity:[1,0]},{duration:600, fill:'forwards'}).onfinish = () => map.remove();
+}
 function flyToMap(shots) {
-  if (!shots.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!shots.length || calm.matches) return;
   $('.map').animate({opacity:[0,1]},400);
   const markers = document.querySelectorAll('.city .spot button');
   shots.forEach(({id,rect,node},i) => {
     const marker = markers[clusterOf(id)];
-    const to = marker.getBoundingClientRect();
-    const {width,height} = rect;
-    const side = Math.min(width,height);
-    const x = to.left + to.width / 2 - rect.left - width / 2;
-    const y = to.top + to.height / 2 - rect.top - height / 2;
-    const delay = i * 70;
+    const timing = flightTiming(i);
     node.className = 'flying';
-    Object.assign(node.style,{left:`${rect.left}px`,top:`${rect.top}px`,width:`${width}px`,height:`${height}px`});
+    Object.assign(node.style,placeAt(rect));
     guard.append(node);
-    node.animate([
-      {transform:'none', clipPath:'inset(0px 0px round 12px)', opacity:1},
-      {opacity:1, offset:.85},
-      {transform:`translate(${x}px,${y}px) scale(${to.width / side})`,
-        clipPath:`inset(${(height - side) / 2}px ${(width - side) / 2}px round ${side / 2}px)`, opacity:0}
-    ],{duration:900, delay, easing:'cubic-bezier(.5,0,.2,1)', fill:'both'}).onfinish = () => node.remove();
-    marker.animate({scale:[1,1.3,1]},{duration:300, delay:delay + 750});
+    node.animate([inPlace, {opacity:1, offset:.85}, onMarker(rect,marker.getBoundingClientRect())],timing)
+      .onfinish = () => node.remove();
+    marker.animate({scale:[1,1.3,1]},{duration:300, delay:timing.delay + 750});
   });
 }
 
